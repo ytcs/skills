@@ -87,6 +87,8 @@ def strip(text, tex=True):
         p = re.sub(r"\\(?:c|C)ref(?:range)?\*?\{[^}]*\}(?:\{[^}]*\})?|\\(?:eq|page)?ref\{[^}]*\}", " Ref1 ", p)
         p = re.sub(r"~?\\cites?(?:\[[^\]]*\])*\{[^}]*\}", "", p)
         p = re.sub(r"\\label\{[^}]*\}|\\index\{[^}]*\}", "", p)
+        p = re.sub(r"\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}", " ", p)
+        p = re.sub(r"\\captionof\{[^}]*\}", " ", p)
         p = re.sub(r"\\(?:caption|emph|textit|textbf|mathrm|text|keyterm|term|enquote)\*?(?:\[[^\]]*\])?\{([^{}]*)\}", r"\1", p)
         p = re.sub(r"\\(?:begin|end)\{[^}]*\}(?:\{[^}]*\})*(?:\[[^\]]*\])?", " ", p)
         p = re.sub(r"\\(?:sub)*section\*?\{[^}]*\}|\\chapter\*?\{[^}]*\}|\\paragraph\*?\{[^}]*\}", " ", p)
@@ -107,8 +109,11 @@ def depth(tok):
     return d
 
 
+PLACEHOLDERS = {"Xm", "Xeq", "Xc", "Ref1", "units"}
+
+
 def nouns(span):
-    return [t for t in span if t.pos_ in ("NOUN", "PROPN") and t.text not in ("Xm", "Xeq", "Xc", "Ref1", "units")]
+    return [t for t in span if t.pos_ in ("NOUN", "PROPN") and t.text not in PLACEHOLDERS]
 
 
 def number(t):
@@ -131,7 +136,7 @@ def is_trailing_participle(t, sent):
 
 def prenominal_stack_len(t, sent):
     """Count space-delimited pre-nominal modifiers immediately preceding head noun t."""
-    if t.pos_ != "NOUN" or t.dep_ == "compound":
+    if t.pos_ != "NOUN" or t.dep_ == "compound" or t.text in PLACEHOLDERS:
         return 0
     sub_ids = {w.i for w in t.subtree}
     j = t.i - 1
@@ -141,6 +146,8 @@ def prenominal_stack_len(t, sent):
     units = 0
     while j >= sent.start and j in sub_ids:
         w = sent.doc[j]
+        if w.text in PLACEHOLDERS:
+            break
         if w.dep_ in ("compound", "amod", "nmod") or (w.pos_ in ("NOUN", "PROPN", "ADJ") and w.dep_ not in ("det", "nummod")):
             units += 1
             j -= 1

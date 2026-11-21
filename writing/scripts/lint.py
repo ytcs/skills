@@ -94,7 +94,13 @@ def strip_markup(t, tex):
     t = re.sub(r"\$[^$]*\$", " M ", t)
     if tex:
         t = re.sub(r"(?<!\\)%.*", "", t)
-    t = re.sub(r"\\(cite|ref|eqref|label)\{[^}]*\}", " ", t)
+        t = re.sub(r"(?s)\\begin\{(tabular|longtable|tikzpicture|verbatim|lstlisting|minted)\*?\}.*?\\end\{\1\*?\}", " ", t)
+        t = re.sub(r"\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}", " ", t)
+        t = re.sub(r"\\captionof\{[^}]*\}", " ", t)
+        t = re.sub(r"\\(?:begin|end)\{[^}]*\}(?:\[[^\]]*\])*", " ", t)
+        t = re.sub(r"\\(?:caption|emph|textit|textbf|mathrm|text|keyterm|term|enquote)\*?(?:\[[^\]]*\])?\{", " ", t)
+        t = re.sub(r"\\(?:centering|toprule|midrule|bottomrule|hline|par|smallskip|medskip|bigskip|noindent|small|footnotesize|scriptsize)\b", " ", t)
+    t = re.sub(r"\\(?:[cC]?ref(?:range)?|eqref|cite|cites|label|index)\*?(?:\[[^\]]*\])*\{[^}]*\}", " ", t)
     return t
 
 def lineno(raw, pos):
