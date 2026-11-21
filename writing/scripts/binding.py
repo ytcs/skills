@@ -1,34 +1,31 @@
 #!/usr/bin/env python3
-"""Rank sentences of LaTeX or Markdown prose by binding and parse-depth risk (references/prose.md pattern 23).
+"""Rank sentences of LaTeX or Markdown prose by binding, locality and parse-depth risk (references/prose.md patterns 17, 25, 26).
 
 Usage: binding.py [--summary] [--min N] FILE [FILE ...]
 
 Each flagged sentence is printed with the line of its paragraph, its flags and the sentence text.
 Flags (a flag is a candidate for the reader to check, not a verdict; the tool misses many failures):
-  PRON      pronoun with three or more number-compatible noun candidates in this and the previous sentence
-  PROP      bare this/that/these/those/which standing for a proposition, or a sentence opening on one
-  KIND      such X / all the same / both / either / the former / the latter / that of / those of / the rest
-  REL       relational noun without its arguments (difference, mismatch, shift, missing, in between, ...)
-  CHAIN     this sentence and the previous one both open on a pointer back
-  GARDEN    reduced relative that a parser takes for a main verb, or a heavy subject with a participle
-  HEAVY     subject of more than ten words, or containing a clause, before the main verb
-  PPCHAIN   three or more stacked prepositional/genitive phrases
-  APPOS     defining apposition of five or more words
-  DEPTH     dependency depth above 9 or four or more subordinate/coordinate clauses
+  PRON        pronoun with three or more number-compatible noun candidates in this and the previous sentence
+  PROP        bare this/that/these/those/which standing for a proposition, or a sentence opening on one
+  KIND        such X / all the same / both / either / the former / the latter / that of / those of / the rest
+  REL         relational noun without its arguments (difference, mismatch, shift, missing, in between, ...)
+  CHAIN       this sentence and the previous one both open on a pointer back
+  GARDEN      reduced relative that a parser takes for a main verb, or a heavy subject with a participle
+  HEAVY       subject of more than ten words, or containing a clause, before the main verb
+  SVDIST      six or more words wedged between subject and finite verb, or an 8+-word subject-head-to-verb span
+  PPCHAIN     three or more stacked prepositional/genitive phrases
+  NSTACK      four or more space-delimited pre-nominal modifiers stacked before a head noun
+  PARTICIPLE  trailing comma + present-participial (-ing) adjunct smuggling a second proposition
+  APPOS       defining apposition of five or more words
+  MDD         high mean/max dependency distance (head–dependent integration cost, Gibson DLT)
+  DEPTH       dependency depth above 9 or four or more subordinate/coordinate clauses
 Requires spaCy with en_core_web_sm (or en_core_web_lg if installed).
 """
 import re
 import sys
 from pathlib import Path
 
-try:
-    import spacy
-    try:
-        NLP = spacy.load("en_core_web_lg", disable=["ner"])
-    except OSError:
-        NLP = spacy.load("en_core_web_sm", disable=["ner"])
-except (ImportError, OSError):
-    sys.exit("binding.py needs spaCy and an English model: pip install spacy && python -m spacy download en_core_web_sm")
+NLP = None
 
 ABBR = {r"\bSects?\.": "Sect", r"\bEqs?\.": "Eq", r"\bRefs?\.": "Ref", r"\bFigs?\.": "Fig", r"\bChaps?\.": "Chap",
         r"\bApp\.": "App", r"\be\.g\.": "for example", r"\bi\.e\.": "that is", r"\bcf\.": "compare", r"\bet al\.": "et al",
@@ -42,6 +39,21 @@ REL = {"difference", "mismatch", "ratio", "shift", "excess", "deficit", "remaind
 REL_ADJ = {"missing", "remaining", "extra", "former", "latter"}
 PRONS = {"it", "its", "itself", "they", "them", "their", "themselves"}
 DEMS = {"this", "that", "these", "those"}
+
+
+def load_nlp():
+    global NLP
+    if NLP is not None:
+        return NLP
+    try:
+        import spacy
+        try:
+            NLP = spacy.load("en_core_web_lg", disable=["ner"])
+        except OSError:
+            NLP = spacy.load("en_core_web_sm", disable=["ner"])
+    except (ImportError, OSError):
+        sys.exit("binding.py needs spaCy and an English model: pip install spacy && python -m spacy download en_core_web_sm")
+    return NLP
 
 
 def strip(text, tex=True):
@@ -79,7 +91,7 @@ def strip(text, tex=True):
         p = re.sub(r"\\(?:begin|end)\{[^}]*\}(?:\{[^}]*\})*(?:\[[^\]]*\])?", " ", p)
         p = re.sub(r"\\(?:sub)*section\*?\{[^}]*\}|\\chapter\*?\{[^}]*\}|\\paragraph\*?\{[^}]*\}", " ", p)
         p = re.sub(r"\\[a-zA-Z]+\*?", " ", p)
-        p = re.sub(r"[{}~]", " ", p).replace("``", '"').replace("''", '"').replace("--", "-")
+        p = re.sub(r"[{}~]", " ", p).replace("``", '"').replace("''", '"').replace("---", " — ").replace("--", "-")
         for k, v in ABBR.items():
             p = re.sub(k, v, p)
         p = re.sub(r"\s+", " ", p).strip()
@@ -102,6 +114,42 @@ def nouns(span):
 def number(t):
     n = t.morph.get("Number")
     return n[0] if n else ("Plur" if t.tag_ in ("NNS", "NNPS") else "Sing")
+
+
+BOUND_PARTICIPLES = {"assuming", "given", "ignoring", "excluding", "including", "holding", "provided"}
+
+
+def is_trailing_participle(t, sent):
+    """Detect trailing ', [adv] VBG' participial adjuncts attached to an earlier head."""
+    if t.tag_ != "VBG" or t.dep_ != "advcl" or t.i <= t.head.i or t.lower_ in BOUND_PARTICIPLES:
+        return False
+    j = t.i - 1
+    while j >= sent.start and sent.doc[j].pos_ == "ADV":
+        j -= 1
+    return j >= sent.start and sent.doc[j].text in (",", "—", ";")
+
+
+def prenominal_stack_len(t, sent):
+    """Count space-delimited pre-nominal modifiers immediately preceding head noun t."""
+    if t.pos_ != "NOUN" or t.dep_ == "compound":
+        return 0
+    sub_ids = {w.i for w in t.subtree}
+    j = t.i - 1
+    # Skip tokens hyphen-joined directly to the head noun (e.g. "state-machine").
+    while j >= sent.start + 1 and sent.doc[j].text == "-" and (j - 1) in sub_ids:
+        j -= 2
+    units = 0
+    while j >= sent.start and j in sub_ids:
+        w = sent.doc[j]
+        if w.dep_ in ("compound", "amod", "nmod") or (w.pos_ in ("NOUN", "PROPN", "ADJ") and w.dep_ not in ("det", "nummod")):
+            units += 1
+            j -= 1
+            # Absorb hyphen-joined left halves (e.g. "well-known", "two-stage", "in-memory", "end-to-end").
+            while j >= sent.start + 1 and sent.doc[j].text == "-" and (j - 1) in sub_ids:
+                j -= 2
+        else:
+            break
+    return units
 
 
 def flags(sent, prev):
@@ -135,12 +183,29 @@ def flags(sent, prev):
                 c.dep_ == "conj" and c.tag_ in ("VBZ", "VBP", "VBD") for c in t.children):
             f.append(f"GARDEN[{t.text}]")
         if t.dep_ in ("nsubj", "nsubjpass") and t.head.pos_ in ("VERB", "AUX"):
-            sub = list(t.subtree)
-            if len([w for w in sub if not w.is_punct]) > 10 or any(w.dep_ in ("relcl", "acl") for w in sub if w is not t):
-                if len(sub) > 6:
-                    f.append(f"HEAVY[{len(sub)}]")
+            left_sub = [w for w in t.subtree if w.i < t.head.i]
+            heavy = False
+            if len([w for w in left_sub if not w.is_punct]) > 10 or any(w.dep_ in ("relcl", "acl") for w in left_sub if w is not t):
+                if len(left_sub) > 6:
+                    f.append(f"HEAVY[{len(left_sub)}]")
+                    heavy = True
+            if t.i < t.head.i and left_sub:
+                sub_right = max(w.i for w in left_sub)
+                wedge = len([w for w in sent.doc[sub_right + 1:t.head.i]
+                             if not w.is_punct and w.dep_ not in ("aux", "auxpass", "neg")])
+                span = len([w for w in sent.doc[t.i + 1:t.head.i]
+                            if not w.is_punct and w.dep_ not in ("aux", "auxpass", "neg")])
+                if wedge >= 6:
+                    f.append(f"SVDIST[{wedge}]")
+                elif not heavy and span >= 8:
+                    f.append(f"SVDIST[{span}]")
         if t.dep_ == "appos" and len(list(t.subtree)) >= 5:
             f.append("APPOS")
+        if is_trailing_participle(t, sent):
+            f.append(f"PARTICIPLE[{t.text}]")
+        nstack = prenominal_stack_len(t, sent)
+        if nstack >= 4:
+            f.append(f"NSTACK[{nstack + 1}:{t.text}]")
         if t.dep_ == "pobj":
             n, u = 0, t
             while True:
@@ -157,6 +222,14 @@ def flags(sent, prev):
     dmax = max(depth(t) for t in sent)
     if dmax > 9 or clauses >= 4:
         f.append(f"DEPTH[d{dmax},c{clauses}]")
+    if len(words) >= 12:
+        pos = {t.i: idx for idx, t in enumerate(words)}
+        dists = [abs(pos[t.i] - pos[t.head.i]) for t in words if t.head.i != t.i and t.head.i in pos]
+        if dists:
+            mdd = sum(dists) / len(dists)
+            maxdd = max(dists)
+            if mdd >= 4.0 or (maxdd >= 15 and mdd >= 3.2):
+                f.append(f"MDD[{mdd:.1f},max{maxdd}]")
     seen, uniq = set(), []
     for x in f:
         if x not in seen:
@@ -166,9 +239,10 @@ def flags(sent, prev):
 
 
 def scan(path):
+    nlp = load_nlp()
     res, nw = [], 0
     for line, p in strip(Path(path).read_text(), str(path).endswith(".tex")):
-        doc = NLP(p)
+        doc = nlp(p)
         prev = None
         for s in doc.sents:
             fl, n = flags(s, prev)

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Prose lint for LaTeX or Markdown: banned terms, machine-prose tells, titles, equations, rhythm.
+"""Prose lint for LaTeX or Markdown: banned terms, machine-prose tells, caveats, titles, equations, rhythm.
 
 usage: lint.py FILE [FILE ...] [--banned TERMS.txt] [--max-dash 1.0] [--json]
 
 Pattern numbers refer to references/prose.md. A hit is a candidate, not a verdict: read the sentence and decide;
-technical uses of a flagged word stay. Exit 1 on a blocking hit (BANNED or RUG). Sentence construction
-(pattern 23) needs binding.py.
+technical uses of a flagged word stay. Exit 1 on a blocking hit (BANNED or RUG). Sentence construction, locality
+and participial/noun-stack checks (patterns 17, 25, 26) need binding.py.
 """
 import argparse, json, re, statistics, sys
 from collections import Counter
@@ -30,31 +30,34 @@ CHECKS = [
         r"weak|rough|slow|expensive|incomplete|limited)\b", r"\b(honest(ly)?|clean(ly)? (split|separation|answer|number|"
         r"result|picture)|sharp(ly)? (answer|statement|picture)|tidy|neat(ly)?|beautiful(ly)?|robust(ly)?|subtle|"
         r"delicate|nontrivial|non-trivial|rich structure)\b"]),
-    ("HEDGE", 6, False, False, [r"\b(may|might|could) (perhaps|possibly|potentially|conceivably)\b",
-        r"\bpotentially could\b", r"\bit (might|could) be argued\b"]),
-    ("NEG-FRAME", 7, False, False, [r"\bnot (just |merely |only |simply )?[^.,;:]{2,45},? but (rather )?\b",
+    ("HEDGE", 16, False, False, [r"\b(may|might|could) (perhaps|possibly|potentially|conceivably)\b",
+        r"\bpotentially could\b", r"\bit (might|could) be argued\b",
+        r"\b(in many cases|under certain conditions|depending on (?:the (?:specific )?)?context|"
+        r"while (?:there are exceptions|exceptions exist)|(generally|broadly) speaking|to some extent|in some sense|"
+        r"it is (?:worth (?:remembering|keeping in mind)|important to (?:remember|keep in mind)) that)\b"]),
+    ("NEG-FRAME", 5, False, False, [r"\bnot (just |merely |only |simply )?[^.,;:]{2,45},? but (rather )?\b",
         r"\bnot (just|merely|only) [^.]{1,60}, it is\b",
         r", not (a|an|the|by|from|in|on|at|its|their|as|through|for|with|to|what|how|one)\b[^.;]{0,40}[.;]",
         r"\brather than (merely|simply|just)\b", r"\b(does|do) (little|nothing) more than\b|\bnothing (more|else) than\b"]),
-    ("PERIPHRASIS", 8, False, False, [r"\bnever\b.{0,40}\b(anything|anyone)\b.{0,20}\b(except|but)\b",
+    ("PERIPHRASIS", 6, False, False, [r"\bnever\b.{0,40}\b(anything|anyone)\b.{0,20}\b(except|but)\b",
         r"\bnothing\b.{0,30}\bexcept\b", r"\bhas yet to\b", r"\b(that|this|the) silence\b",
         r"\b(data|results?|numbers|silence|nature)\b (tells?|speaks?|whispers?|hides?)\b"]),
-    ("METAPHOR", 8, False, False, [r"\b(earns? (its|their) (place|keep)|pays? (off|for itself)|turns? on (the|a|whether|how)|"
+    ("METAPHOR", 6, False, False, [r"\b(earns? (its|their) (place|keep)|pays? (off|for itself)|turns? on (the|a|whether|how)|"
         r"has no standing|carr(y|ies) the (weight|burden|argument|story|day)|lives? (in|on|inside) (the|a|one)|"
         r"does the (job|work|heavy lifting)|buys?\b|at stake|the price (of|is)|hands? (it|them|over) (to|back)|"
         r"takes over\b|steps in\b|kicks in\b|comes? into play|enters? the picture|sets? the stage|paves? the way|"
         r"opens? the door|holds? the key|tells? the (story|whole)|the (whole|full) story|the story\b|the bottom line|"
         r"the upshot|the catch\b|the trick\b|the punchline)"]),
-    ("TEASER", 11, False, True, [r"(?:^|[.]\s+)(?:Two|Three|Four|Five|Six|Several) (?:\w+ ){0,3}(?:matter|follow|stand out|"
+    ("TEASER", 8, False, True, [r"(?:^|[.]\s+)(?:Two|Three|Four|Five|Six|Several) (?:\w+ ){0,3}(?:matter|follow|stand out|"
         r"remain|are needed|differ|deserve|are worth|come from|are left)\b",
         r"\b(?:The|the) (?:answer|reason|point|catch|upshot|difference|result|lesson|moral|surprise)(?: is)?:"]),
-    ("VAGUE", 14, False, False, [r"\bsignificantly\b", r"\bsubstantially\b", r"\ba large number of\b", r"\bquite\b",
+    ("VAGUE", 9, False, False, [r"\bsignificantly\b", r"\bsubstantially\b", r"\ba large number of\b", r"\bquite\b",
         r"\b(somewhat|rather|fairly|relatively) (small|large|close|similar|different|important)\b"]),
-    ("INTENSIFIER", 14, False, False, [r"\b(very|extremely|highly|truly|really|vastly|hugely) \w+"]),
-    ("WORDY", 16, False, False, [r"\beach and every\b", r"\bfirst and foremost\b", r"\bin order to\b",
+    ("INTENSIFIER", 9, False, False, [r"\b(very|extremely|highly|truly|really|vastly|hugely) \w+"]),
+    ("WORDY", 10, False, False, [r"\beach and every\b", r"\bfirst and foremost\b", r"\bin order to\b",
         r"\bdue to the fact that\b", r"\bat this point in time\b", r"\bthe fact that\b", r"\bin terms of\b",
         r"\bit is (clear|evident) that\b"]),
-    ("PROCESS", 20, False, False, [r"\b(the|a|our) reader (needs|must|should|can|will|may|has)\b|\bwhat a reader\b|"
+    ("PROCESS", 14, False, False, [r"\b(the|a|our) reader (needs|must|should|can|will|may|has)\b|\bwhat a reader\b|"
         r"\bthe one (fact|number|thing) (a|the|that)\b", r"\bread (one|two) at a time\b|\btaken one at a time\b"]),
     ("CLEFT", 24, False, True, [r"(?:^|[.;]\s+)What (?:\w+[ -]){1,7}(?:is|are|was|were)\b(?! (?:the |a )?(?:same|ratio|rate|"
         r"energy|value|number|probability|fraction|scale)\b)"]),
@@ -127,11 +130,11 @@ def lint(path, banned, maxdash):
         t = (m.group(1) if m.group(1) is not None else m.group(2)).strip()
         ln = lineno(body, m.start())
         if ":" in t or "?" in t or len(t.split()) > 6:
-            add("TITLE", "p19: not a short noun phrase", ln, t)
+            add("TITLE", "p13: not a short noun phrase", ln, t)
         if re.search(GESTURE, t):
-            add("TITLE-GESTURE", "p19: gestures instead of naming content", ln, t)
+            add("TITLE-GESTURE", "p13: gestures instead of naming content", ln, t)
     for m in re.finditer(r"\\epigraph|(?:\\(?:part|chapter|section)\*?\{[^}]*\}|^#{1,6} .*)\s*\n\s*(?:\\begin\{quot|>)", body, re.M):
-        add("EPIGRAPH", "p19: epigraph or opening quotation", lineno(body, m.start()), m.group(0))
+        add("EPIGRAPH", "p13: epigraph or opening quotation", lineno(body, m.start()), m.group(0))
     for m in re.finditer(r"(?s)\\begin\{(equation|align|gather|multline)\*?\}(.*?)\\end\{\1\*?\}", raw):
         eq = re.sub(r"\\label\{[^}]*\}|\\nonumber|\\notag", "", m.group(2)).rstrip()
         if eq and eq[-1] not in ",.;:":
@@ -141,7 +144,7 @@ def lint(path, banned, maxdash):
         dashes = p.count("—") + (p.count("---") if tex else 0)
         if len(p.split()) > 20 and dashes > maxdash:
             pos = raw.find(p.strip()[:30])
-            add("DASH", f"p10: >{maxdash} em dashes in paragraph", lineno(raw, pos) if pos >= 0 else 0, p.strip()[:80])
+            add("DASH", f"p19: >{maxdash} em dashes in paragraph", lineno(raw, pos) if pos >= 0 else 0, p.strip()[:80])
     sents = [s for s in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", text)) if len(s.split()) > 2]
     lens = [len(s.split()) for s in sents]
     for s, n in zip(sents, lens):
@@ -150,7 +153,7 @@ def lint(path, banned, maxdash):
     if len(lens) > 20:
         for k in range(len(lens) - 8):
             if statistics.pstdev(lens[k:k + 8]) < 2.5:
-                add("MONOTONY", "p12: 8 sentences of near-equal length", 0, sents[k][:80])
+                add("MONOTONY", "p20: 8 sentences of near-equal length", 0, sents[k][:80])
                 break
     return hits, len(text.split())
 
@@ -177,7 +180,7 @@ def main():
         kinds = Counter(h["kind"] for h in allh)
         print(f"-- {len(allh)} hits in {words} words ({1000 * len(allh) / max(words, 1):.1f} per 1000), "
               f"{sum(h['blocking'] for h in allh)} blocking; " + ", ".join(f"{k} {n}" for k, n in kinds.most_common()))
-    sys.exit(1 if any(h["blocking"] for h in allh) else 0)
+    return 1 if any(h["blocking"] for h in allh) else 0
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

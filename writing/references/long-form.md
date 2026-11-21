@@ -51,7 +51,7 @@ Sections whose prerequisites are accepted may run in parallel; keep concurrent w
 - Reviewers never see each other's reports. Cold readers see only the text.
 - Writers propose ledger rows; only the editor writes NOTATION, GLOSSARY, CONCEPTS and CLAIMS, renaming colliding symbols before acceptance.
 - WRONG, GAP or a reader's "lost" blocks acceptance, unless the editor records why the step stands and the reader confirms on re-read.
-- Revisers fix a point in the text itself, never with a sentence announcing the fix (prose.md pattern 20).
+- Revisers fix a point in the text itself, never with a sentence announcing the fix (prose.md pattern 14).
 - Build every time: no undefined references, labels or citations.
 - A section resting on an unconfirmed result is BLOCKED in SPINE until the result clears.
 
@@ -59,7 +59,7 @@ Sections whose prerequisites are accepted may run in parallel; keep concurrent w
 A pass that changes only the language follows SKILL.md "Language-only edits", scaled up:
 1. **Pilot:** edit one section yourself, have an independent agent review it, and put two or three of its before/after pairs (good and bad) into the editors' brief as calibration.
 2. **Editors** each take one unit (a chapter or a few) and read every paragraph whole. Each runs `content_guard.py <base> <files>`, the lint and a build, and logs the most instructive changes.
-3. **Independent reviewers**, who did not edit the unit, form their own view of the diff before reading the editor's log. They check every changed sentence for fidelity (claim, strength, qualifiers, facts), pattern 23 and over-repair, and sample at least one unchanged paragraph in ten for misses. A unit with more than 2 misses per 1,000 words gets a second pass.
+3. **Independent reviewers**, who did not edit the unit, form their own view of the diff before reading the editor's log. They check every changed sentence for fidelity (claim, truth-conditional scope, strength, facts), patterns 17, 25 and 26, over-repair and over-compression, and sample at least one unchanged paragraph in ten for misses. A unit with more than 2 misses per 1,000 words gets a second pass.
 4. **Content problems** go through a written proposal and an independent review before they are applied.
 
 ## Cross-section reviews
@@ -100,7 +100,7 @@ Sources (for the writer only; never named in the text)
 Figures, tables, worked examples
 Constraints: STYLE, NOTATION, GLOSSARY authoritative; match REGISTER; propose new symbols and terms,
   never invent silently; avoid BANNED-TERMS; show every step or move it to an appendix and point to it;
-  every pointer has one antecedent noun phrase, one name per object (prose.md pattern 23)
+  every pointer has one antecedent noun phrase, one name per object, and factored scope (prose.md patterns 17, 25, 26)
 Deliverables: src/<sec> (builds in the master file); SEAMS/<sec>.md; proposed NOTATION, GLOSSARY,
   CONCEPTS, CLAIMS rows and index entries
 ```
