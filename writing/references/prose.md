@@ -1,6 +1,6 @@
 # Prose review
 
-Run `scripts/lint.py` (and `scripts/binding.py` where spaCy is available) first, then read every paragraph whole: the tools rank where to look and miss many failures. Report every hit with its location and a concrete rewrite.
+Run `scripts/analyze.py` first, then read every paragraph whole: its hits rank where to look and it misses many failures (its coverage table says which rules it only partly checks). Report every hit with its location and a concrete rewrite.
 
 Machine prose misses the efficiency frontier between **accuracy** and **reader parse effort** in four distinct ways:
 - **I. Zero-payoff effort** (patterns 1–15): wording that adds reading effort for zero accuracy gain. Fix: cut it or replace it with the named fact, size, condition or location.
@@ -11,7 +11,7 @@ Machine prose misses the efficiency frontier between **accuracy** and **reader p
 The deletion test applies to group I, never at the expense of group III: never cut relational-noun arguments (what is missing from what), the concept a passage explains, a repeated noun that keeps a reference unambiguous (pattern 26), or a structural cue (such as "that" before an unexpected clause) that smooths local surprisal.
 
 ## I. Zero-payoff effort (Pareto-dominated)
-1. **Low-content gestures.** "plays a key role", "is central to", "has important consequences", "rich structure", "subtle interplay", "deep connection", "nontrivial"; evaluations without a referent ("remarkably", "interestingly", "crucially", "of course", "indeed", "in fact", "it turns out", "the key point", "no accident"); aphoristic one-line summaries; sentences true of any text ("This is an important topic", "Several factors contribute").
+1. **Low-content gestures.** "plays a key role", "is central to", "has important consequences", "rich structure", "subtle interplay", "deep connection", "nontrivial"; evaluations without a referent ("remarkably", "interestingly", "crucially", "of course", "indeed", "in fact", "it turns out", "the key point", "no accident"); aphoristic one-line summaries and elliptical punchlines ("Six clicks always can."); sentences true of any text ("This is an important topic", "Several factors contribute").
 2. **Self-narration.** "In this section we will", "Let us now turn to", "It is worth noting", "As we will see", "We state it here without derivation", "We give it in the form of [1, Eq. 8]". Do the thing instead. Deferrals say where the content is ("derived in Sect. 2").
 3. **Inflated vocabulary.** delve, crucial, pivotal, intricate, realm, landscape, tapestry, robust (non-technical), seamless, leverage (verb), underscore, showcase, notably, essentially, fundamentally, holistic, paradigm, nuanced, "a wide range of", "cutting-edge", "game-changing".
 4. **Praise, verdicts, anthropomorphism.** "this elegant result", "this powerful framework", "unlocks", "empowers", "the system knows"; figurative praise (honest, clean, sharp, tidy, neat, beautiful); paired verdict adjectives ("sufficient but loose", "exact but slow"). Let the result speak, or state the property ("exact; costs N^3").
@@ -22,7 +22,7 @@ The deletion test applies to group I, never at the expense of group III: never c
 9. **Vague quantifiers and intensifiers.** "significantly", "substantially", "a large number", "relatively small", "quite", "very", "extremely", "truly". Give the number or the scaling.
 10. **Wordiness and nominalisation bloat.** Throat-clearing openers, doubled synonyms ("each and every", "first and foremost"), "in order to", "due to the fact that", "the fact that", and bureaucratic nominalisations hiding the verb ("performs an optimisation of", "achieves a reduction in"). Take the shorter verb-led equivalent ("optimises", "reduces").
 11. **Abstract category frames.** Naming a category instead of its members, so the reader asks "like what?": "We collect the facts we need", "Two consequences follow", "The previous sections fixed …". Name the facts, the consequences, the new question. Check every opening sentence and every roadmap.
-12. **Restatement.** A paragraph that summarises the previous one; closing paragraphs that loop over what is already established. A part ends on its last new fact; the only sanctioned recap is a designated summary.
+12. **Restatement.** A sentence that restates its neighbour, often as a mirrored contrast ("Three clicks can never … Six always can."); a paragraph that summarises the previous one; closing paragraphs that loop over what is already established. A part ends on its last new fact; the only sanctioned recap is a designated summary.
 13. **Gesturing titles.** "Putting it together", "Beyond the basics", "What X fixes", "X and its consequences", "Some subtleties", colon pairs, questions, puns. Test: from the title alone a reader can predict the central result and find it in an index. Prefer the established name.
 14. **Process artifacts.** Sentences that exist only because the text went through drafts and reviews: consistency assurances ("we use the same value throughout"), justifications aimed at a reviewer, bookkeeping about unremarkable choices, announcements of a fix; reader-directed phrases ("what a reader needs", "the one fact the reader needs", "read one at a time"). State the value and use it; keep a convention note only where a reader comparing with other sources would be misled, as one clause about those sources. An internal label becomes a descriptive name defined in the text; an internal acronym survives only if it helps the reader and is defined at first use.
 15. **Citations as content.** "Source: [12], Eq. (77)", "as defined in [12]", "see the docs for the format". State the content; keep the citation for credit.
@@ -58,8 +58,8 @@ The most damaging machine construction: every word can be plain while the paragr
 - *Chained sentence-initial pointers:* successive sentences each opening on a pointer back (Such…, The complex…, It…). Merge the fragments or open on a named noun.
 
 **Locality and parse-depth failures**
-- *Subject–verb interruption:* an adverbial clause, concession or parenthetical wedged between subject and verb (pattern 17; `SVDIST` in `binding.py`). Assert the main clause first, then bound it.
-- *Long dependency spans:* verbs separated from subjects or objects across embedded clauses (`MDD` in `binding.py`). Prefer right-branching order and end-weight.
+- *Subject–verb interruption:* an adverbial clause, concession or parenthetical wedged between subject and verb (pattern 17; `SVDIST` in `analyze.py`). Assert the main clause first, then bound it.
+- *Long dependency spans:* verbs separated from subjects or objects across embedded clauses (`MDD` in `analyze.py`). Prefer right-branching order and end-weight.
 - *Left-heavy subject:* more than about eight words, or a relative clause, before the main verb (`HEAVY`). Short subject first.
 - *Garden path:* a reduced relative read as the main verb ("a proton transferred or released a moment later takes it to…"). Use a full relative or an active clause.
 - *Coordination scope:* does "transferred or released a moment later" put "a moment later" on both verbs? Write it so one scope is possible.

@@ -1,0 +1,64 @@
+%% POS EQ-PUNCT
+The rate is
+\begin{equation}
+\label{eq:r}
+r = k n
+\end{equation}
+as Eq.~\eqref{eq:r} states.
+%% NEG EQ-PUNCT
+The rate is
+\begin{equation}
+\label{eq:r}
+r = k n,
+\end{equation}
+as Eq.~\eqref{eq:r} states.
+%% POS EQ-UNREF
+The rate is
+\begin{equation}
+\label{eq:r}
+r = k n.
+\end{equation}
+%% POS FLOAT-UNREF
+The rate grows with load.
+\begin{figure}
+\caption{Rate against load.}
+\label{fig:rate}
+\end{figure}
+%% NEG FLOAT-UNREF
+The rate grows with load (Figure~\ref{fig:rate}).
+\begin{figure}
+\caption{Rate against load.}
+\label{fig:rate}
+\end{figure}
+%% POS FORWARD-REF
+\section{Load}
+Table~\ref{tab:rate} gives the rate for each load.
+\section{Rates}
+\begin{table}
+\caption{Rates.}
+\label{tab:rate}
+\end{table}
+%% POS HARDREF
+The rate grows with load, as Figure 2 shows for every shard.
+%% POS ABBR-MIX
+The rate grows (Fig.~\ref{fig:a}) and then falls (Figure~\ref{fig:b}).
+%% POS BULLET-ARG
+\begin{itemize}
+  \item The rate is
+  \begin{equation}
+  r = k n,
+  \end{equation}
+  so it grows with load.
+\end{itemize}
+%% POS COUNT-MISMATCH
+The cache has four tiers:
+\begin{itemize}
+  \item memory;
+  \item disk;
+  \item remote.
+\end{itemize}
+%% POS EMPH-NUM
+The cache serves \textbf{85\%} of reads from memory.
+%% POS TITLE
+\section{How the Cache Works and Why It Matters: An Overview}
+The cache holds reads.

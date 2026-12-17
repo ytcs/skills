@@ -12,6 +12,7 @@ Venue conventions override every item (publisher or journal author instructions,
 - Words for one to nine in prose; numerals with units and in technical counts.
 - Abbreviations defined at first use (per chapter if chapters may be read alone).
 - Lists only for enumerable items: assumptions, steps, conditions, options.
+- Bold only for names the reader must match on screen (UI labels) and run-in heads; never for emphasis or numbers.
 
 ## Equations and units
 - Number the displayed equations that are referred to, by chapter in books: "Eq. (3.12)". Consistent form throughout.

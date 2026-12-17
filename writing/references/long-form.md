@@ -41,7 +41,7 @@ Sections whose prerequisites are accepted may run in parallel; keep concurrent w
 |---|---|---|---|
 | 1 Brief | editor | SPINE, ledgers, predecessor SEAMS | briefs/<sec>.md |
 | 2 Draft | writer | brief, STYLE, REGISTER, NOTATION, GLOSSARY, predecessor SEAMS, sources | src/<sec>; SEAMS/<sec>.md with proposed ledger rows |
-| 3 Lint | script | src/<sec> | REVIEWS/<sec>/lint.txt (`lint.py --banned BANNED-TERMS.txt`, `binding.py`) |
+| 3 Check | script | src/<sec> | REVIEWS/<sec>/analyze.txt (`analyze.py src/<sec> --content-change --banned BANNED-TERMS.txt --report ...`) |
 | 4 Derivation check (technical) | isolated verifier | src, cited sources, NOTATION | each equation CHECKED / WRONG / GAP |
 | 5 Prose | isolated reviewer | src, STYLE, REGISTER, prose.md | prose report |
 | 6 Cold readers | 2+ isolated personas | the text up to and including this section only | reader reports (reader-review.md) |
@@ -58,7 +58,7 @@ Sections whose prerequisites are accepted may run in parallel; keep concurrent w
 ## Language rounds on existing text
 A pass that changes only the language follows SKILL.md "Language-only edits", scaled up:
 1. **Pilot:** edit one section yourself, have an independent agent review it, and put two or three of its before/after pairs (good and bad) into the editors' brief as calibration.
-2. **Editors** each take one unit (a chapter or a few) and read every paragraph whole. Each runs `content_guard.py <base> <files>`, the lint and a build, and logs the most instructive changes.
+2. **Editors** each take one unit (a chapter or a few) and read every paragraph whole. Each runs `analyze.py <files> --base <base> --banned BANNED-TERMS.txt` and a build, and logs the most instructive changes.
 3. **Independent reviewers**, who did not edit the unit, form their own view of the diff before reading the editor's log. They check every changed sentence for fidelity (claim, truth-conditional scope, strength, facts), patterns 17, 25 and 26, over-repair and over-compression, and sample at least one unchanged paragraph in ten for misses. A unit with more than 2 misses per 1,000 words gets a second pass.
 4. **Content problems** go through a written proposal and an independent review before they are applied.
 

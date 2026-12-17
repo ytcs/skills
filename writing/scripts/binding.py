@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
-"""Rank sentences of LaTeX or Markdown prose by binding, locality and parse-depth risk (references/prose.md patterns 17, 25, 26).
+"""Sentence binding, locality and parse-depth flags (references/prose.md patterns 17, 25, 26). Library for analyze.py.
 
-Usage: binding.py [--summary] [--min N] FILE [FILE ...]
-
-Each flagged sentence is printed with the line of its paragraph, its flags and the sentence text.
 Flags (a flag is a candidate for the reader to check, not a verdict; the tool misses many failures):
   PRON        pronoun with three or more number-compatible noun candidates in this and the previous sentence
   PROP        bare this/that/these/those/which standing for a proposition, or a sentence opening on one
@@ -19,11 +16,9 @@ Flags (a flag is a candidate for the reader to check, not a verdict; the tool mi
   APPOS       defining apposition of five or more words
   MDD         high mean/max dependency distance (head–dependent integration cost, Gibson DLT)
   DEPTH       dependency depth above 9 or four or more subordinate/coordinate clauses
-Requires spaCy with en_core_web_sm (or en_core_web_lg if installed).
+Requires spaCy with en_core_web_sm (pinned in analyze.py's script metadata).
 """
 import re
-import sys
-from pathlib import Path
 
 NLP = None
 
@@ -42,64 +37,50 @@ DEMS = {"this", "that", "these", "those"}
 
 
 def load_nlp():
+    """Load the pinned English model; raise if unavailable (analyze.py reports the run as incomplete)."""
     global NLP
-    if NLP is not None:
-        return NLP
-    try:
+    if NLP is None:
         import spacy
-        try:
-            NLP = spacy.load("en_core_web_lg", disable=["ner"])
-        except OSError:
-            NLP = spacy.load("en_core_web_sm", disable=["ner"])
-    except (ImportError, OSError):
-        sys.exit("binding.py needs spaCy and an English model: pip install spacy && python -m spacy download en_core_web_sm")
+        NLP = spacy.load("en_core_web_sm", disable=["ner"])
     return NLP
 
 
-def strip(text, tex=True):
-    """Source -> list of (line, paragraph text). Math becomes a noun placeholder, references a proper noun."""
-    if tex:
-        t = re.sub(r"(?<!\\)%.*", "", text)
-    else:
-        t = re.sub(r"(?ms)^```.*?^```", lambda m: "\n" * m.group(0).count("\n"), text)
-        t = re.sub(r"(?m)^(#{1,6} .*|\|.*|[ \t]*[-*+] |[ \t]*\d+[.)] |>\s?)", lambda m: "" if m.group(0)[:1] in "#|" else " ", t)
-        t = re.sub(r"`[^`\n]*`", " Xc ", t)
-        t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)
-        t = re.sub(r"(\*\*|__|\*|_)(\S[^*_]*?)\1", r"\2", t)
-    lines = t.split("\n")
-    paras, buf, start = [], [], 1
-    for i, ln in enumerate(lines + [""], 1):
-        if ln.strip() == "":
-            if buf:
-                paras.append((start, "\n".join(buf)))
-            buf, start = [], i + 1
-        else:
-            buf.append(ln)
-    out = []
-    for line, p in paras:
-        p = re.sub(r"(?s)\\begin\{(%s)\*?\}.*?\\end\{\1\*?\}" % SKIP_ENV, " Xeq ", p)
-        p = re.sub(r"(?s)\\\[.*?\\\]", " Xeq ", p)
-        p = re.sub(r"\$\$.*?\$\$", " Xeq ", p, flags=re.S)
-        p = re.sub(r"\\\((.*?)\\\)", " Xm ", p)
-        p = re.sub(r"\$[^$]*\$", " Xm ", p)
-        p = re.sub(r"\\SI\{([^}]*)\}\{[^}]*\}", r" \1 units", p)
-        p = re.sub(r"\\num\{([^}]*)\}", r" \1", p)
-        p = re.sub(r"\\(?:c|C)ref(?:range)?\*?\{[^}]*\}(?:\{[^}]*\})?|\\(?:eq|page)?ref\{[^}]*\}", " Ref1 ", p)
-        p = re.sub(r"~?\\cites?(?:\[[^\]]*\])*\{[^}]*\}", "", p)
-        p = re.sub(r"\\label\{[^}]*\}|\\index\{[^}]*\}", "", p)
-        p = re.sub(r"\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}", " ", p)
-        p = re.sub(r"\\captionof\{[^}]*\}", " ", p)
-        p = re.sub(r"\\(?:caption|emph|textit|textbf|mathrm|text|keyterm|term|enquote)\*?(?:\[[^\]]*\])?\{([^{}]*)\}", r"\1", p)
-        p = re.sub(r"\\(?:begin|end)\{[^}]*\}(?:\{[^}]*\})*(?:\[[^\]]*\])?", " ", p)
-        p = re.sub(r"\\(?:sub)*section\*?\{[^}]*\}|\\chapter\*?\{[^}]*\}|\\paragraph\*?\{[^}]*\}", " ", p)
-        p = re.sub(r"\\[a-zA-Z]+\*?", " ", p)
-        p = re.sub(r"[{}~]", " ", p).replace("``", '"').replace("''", '"').replace("---", " — ").replace("--", "-")
-        for k, v in ABBR.items():
-            p = re.sub(k, v, p)
-        p = re.sub(r"\s+", " ", p).strip()
-        if len(p.split()) >= 6 and re.search(r"[a-z]{3,} [a-z]{3,}", p):
-            out.append((line, p))
-    return out
+def md_pre(t):
+    """Markdown source -> prose-ish text with the same line count."""
+    t = re.sub(r"(?ms)^```.*?^```", lambda m: "\n" * m.group(0).count("\n"), t)
+    t = re.sub(r"(?m)^(#{1,6} .*|\|.*|[ \t]*[-*+] |[ \t]*\d+[.)] |>\s?)", lambda m: "" if m.group(0)[:1] in "#|" else " ", t)
+    t = re.sub(r"`[^`\n]*`", " Xc ", t)
+    t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)
+    return re.sub(r"(\*\*|__|\*|_)(\S[^*_]*?)\1", r"\2", t)
+
+
+def clean(p):
+    """One paragraph of source -> plain sentence text. Math becomes a noun placeholder, references a proper noun."""
+    p = re.sub(r"(?s)\\begin\{(%s)\*?\}.*?\\end\{\1\*?\}" % SKIP_ENV, " Xeq ", p)
+    p = re.sub(r"(?s)\\\[.*?\\\]", " Xeq ", p)
+    p = re.sub(r"\$\$.*?\$\$", " Xeq ", p, flags=re.S)
+    p = re.sub(r"\\\((.*?)\\\)", " Xm ", p)
+    p = re.sub(r"\$[^$]*\$", " Xm ", p)
+    p = re.sub(r"\\SI\{([^}]*)\}\{[^}]*\}", r" \1 units", p)
+    p = re.sub(r"\\num\{([^}]*)\}", r" \1", p)
+    p = re.sub(r"\\(?:c|C)ref(?:range)?\*?\{[^}]*\}(?:\{[^}]*\})?|\\(?:eq|page)?ref\{[^}]*\}", " Ref1 ", p)
+    p = re.sub(r"~?\\cites?(?:\[[^\]]*\])*\{[^}]*\}", "", p)
+    p = re.sub(r"\\label\{[^}]*\}|\\index\{[^}]*\}", "", p)
+    p = re.sub(r"\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}", " ", p)
+    p = re.sub(r"\\captionof\{[^}]*\}", " ", p)
+    p = re.sub(r"\\(?:caption|emph|textit|textbf|mathrm|text|keyterm|term|enquote|coord)\*?(?:\[[^\]]*\])?\{([^{}]*)\}", r"\1", p)
+    p = re.sub(r"\\(?:begin|end)\{[^}]*\}(?:\{[^}]*\})*(?:\[[^\]]*\])?", " ", p)
+    p = re.sub(r"\\(?:sub)*section\*?\{[^}]*\}|\\chapter\*?\{[^}]*\}|\\paragraph\*?\{[^}]*\}", " ", p)
+    p = re.sub(r"\\(?:color|definecolor|vspace|hspace|setlength|rule|thispagestyle|pagestyle|fancyhead|fancyfoot)\*?"
+               r"(?:\[[^\]]*\])?(?:\{[^{}]*\})+", " ", p)
+    p = re.sub(r"\\textcolor\{[^}]*\}", " ", p)
+    p = re.sub(r"\\\\(?:\[[^\]]*\])?", " ", p)
+    p = p.replace("\\%", "%").replace("\\&", "&").replace("\\,", " ").replace("\\ ", " ")
+    p = re.sub(r"\\[a-zA-Z]+\*?", " ", p)
+    p = re.sub(r"[{}~]", " ", p).replace("``", '"').replace("''", '"').replace("---", " — ").replace("--", "-")
+    for k, v in ABBR.items():
+        p = re.sub(k, v, p)
+    return re.sub(r"\s+", " ", p).strip()
 
 
 def depth(tok):
@@ -175,7 +156,10 @@ def flags(sent, prev):
                     if number(c) == want and c.dep_ not in ("compound", "npadvmod")}
             if len(cand) >= 3:
                 f.append(f"PRON[{t.text}:{len(cand)}]")
-        if lw in DEMS and t.pos_ == "PRON" and t.dep_ in ("nsubj", "nsubjpass", "dobj", "pobj"):
+        nxt = sent.doc[t.i + 1] if t.i + 1 < sent.end else None
+        relative = lw == "that" and (t.head.dep_ in ("relcl", "acl") or (nxt is not None and nxt.pos_ in (
+            "DET", "NOUN", "PROPN", "PRON", "ADJ", "NUM")))
+        if lw in DEMS and t.pos_ == "PRON" and t.dep_ in ("nsubj", "nsubjpass", "dobj", "pobj") and not relative:
             f.append(f"PROP[{t.text}]")
         if t.lemma_ in REL and t.pos_ == "NOUN" and not any(c.dep_ == "prep" and c.lower_ in ("of", "between", "from", "in", "to", "on")
                                                             for c in t.children) and not any(c.dep_ in ("compound", "amod", "poss", "nmod") for c in t.children):
@@ -206,7 +190,8 @@ def flags(sent, prev):
                     f.append(f"SVDIST[{wedge}]")
                 elif not heavy and span >= 8:
                     f.append(f"SVDIST[{span}]")
-        if t.dep_ == "appos" and len(list(t.subtree)) >= 5:
+        sub = sorted(t.subtree, key=lambda w: w.i)
+        if t.dep_ == "appos" and len(sub) >= 5 and sub[0].i > sent.start and sent.doc[sub[0].i - 1].text in (",", "—"):
             f.append("APPOS")
         if is_trailing_participle(t, sent):
             f.append(f"PARTICIPLE[{t.text}]")
@@ -243,46 +228,3 @@ def flags(sent, prev):
             seen.add(x)
             uniq.append(x)
     return uniq, len(words)
-
-
-def scan(path):
-    nlp = load_nlp()
-    res, nw = [], 0
-    for line, p in strip(Path(path).read_text(), str(path).endswith(".tex")):
-        doc = nlp(p)
-        prev = None
-        for s in doc.sents:
-            fl, n = flags(s, prev)
-            nw += n
-            if fl:
-                res.append((line, fl, s.text.strip()))
-            prev = s
-    return res, nw
-
-
-def main(argv):
-    summary = "--summary" in argv
-    mn = 1
-    if "--min" in argv:
-        mn = int(argv[argv.index("--min") + 1])
-    files = [a for i, a in enumerate(argv) if not a.startswith("-") and not (i and argv[i - 1] == "--min")]
-    if not files:
-        print(__doc__)
-        return 0
-    tot_s, tot_w = 0, 0
-    for fn in files:
-        res, nw = scan(fn)
-        res = [r for r in res if len(r[1]) >= mn]
-        tot_s += len(res)
-        tot_w += nw
-        if summary:
-            print(f"{fn}: {nw} words, {len(res)} flagged sentences ({1000 * len(res) / max(nw, 1):.1f} per 1000 words)")
-        else:
-            for line, fl, s in res:
-                print(f"{fn}:{line}: {' '.join(fl)}\n    {s}")
-    print(f"TOTAL: {tot_w} words, {tot_s} flagged sentences ({1000 * tot_s / max(tot_w, 1):.1f} per 1000 words)")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

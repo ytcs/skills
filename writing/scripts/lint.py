@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
-"""Prose lint for LaTeX or Markdown: banned terms, machine-prose tells, caveats, titles, equations, rhythm.
+"""Word- and phrase-level checks (library for analyze.py; run analyze.py, not this module).
 
-usage: lint.py FILE [FILE ...] [--banned TERMS.txt] [--max-dash 1.0] [--json]
-
-Pattern numbers refer to references/prose.md. A hit is a candidate, not a verdict: read the sentence and decide;
-technical uses of a flagged word stay. Exit 1 on a blocking hit (BANNED or RUG). Sentence construction, locality
-and participial/noun-stack checks (patterns 17, 25, 26) need binding.py.
+Pattern numbers refer to references/prose.md. A hit is a candidate, not a verdict.
 """
-import argparse, json, re, statistics, sys
-from collections import Counter
+import re
 
 # (kind, prose.md pattern, blocking, case-sensitive, regexes)
 CHECKS = [
@@ -63,13 +58,26 @@ CHECKS = [
         r"energy|value|number|probability|fraction|scale)\b)"]),
     ("EMPHATIC", 24, False, False, [r"\b(at all|on its own|by itself|in itself|in its own right)\."]),
     ("DOUBLE-NEG", 24, False, False, [r"\bnot (un\w+|in\w+able|without)\b|\bno (\w+ ){0,2}without\b"]),
+    ("COUNT-FRAME", 11, False, False, [r"\b(?:one|two|three|four|five|six|seven|several|a few) (?:[\w-]+ ){0,2}(?:facts?|results?|"
+        r"effects?|rules|lessons?|consequences?|tiers|takeaways?|observations?|insights?|principles|points|ideas?|things)\b",
+        r"(?:^|[.]\s+)(?:Two|Three|Four|Five|Six|Seven|Several|A few) (?:[\w-]+ ){0,3}(?:govern|reverse|shape|drive|determine|"
+        r"decide|emerge|explain|matter|follow|stand out)\b"]),
+    ("INTENSIFIER2", 9, False, False, [r"\b(?:far|much|vastly|dramatically) (?:safer|better|worse|stronger|weaker|higher|lower|"
+        r"larger|smaller|more|less|faster|slower)\b", r"\bidentically\b", r"\bexact\b(?!\s+(?:same|value|solution|answer|form|expression|result|match|copy|order)\b)",
+        r"\bexactly\b(?!\s+(?:\d|M\b|one|two|three|four|five|six|seven|eight|nine|ten|the same|once|twice|half|zero))", r"\bstrictly dominat\w*",
+        r"\bnaive(?:ly)?\b", r"\bsharp(?:ly)?\b", r"\binstinctive(?:ly)?\b", r"\bdramatic(?:ally)?\b", r"\bstriking(?:ly)?\b"]),
+    ("METAPHOR2", 7, False, False, [r"\btraps?\b", r"\bknee\b", r"\bgolden rules?\b", r"\bsweet spot\b", r"\bmagic\b"]),
+    ("CITE-CONTENT", 15, False, False, [r"\b(?:source|see|as (?:defined|shown|given|described) in)\s*:?\s*(?:REF|\[\d)"]),
+    ("PATH", 14, False, False, [r"(?<![\w/])(?:[\w.-]+/)+[\w.-]+\.(?:py|rs|md|tex|json|txt|toml|yaml|yml|sh|csv)\b"]),
     ("RUG", 0, True, False, [r"\bit can (easily )?be shown\b", r"\bstraightforward algebra\b", r"\bstandard manipulations?\b",
         r"\bone can show\b", r"\bit is easy to (see|show|verify)\b", r"\btrivially\b", r"\bobviously\b", r"\bclearly,"]),
 ]
 COMPILED = [(k, n, b, [re.compile(r, 0 if cs else re.I) for r in rx]) for k, n, b, cs, rx in CHECKS]
 GESTURE = (r"(?i)^(what|where|why|how|when)\b|\band (its|their) \w+$|^(putting|beyond|towards?|some|more on|"
     r"a (closer )?look)\b|\b(subtleties|story|landscape|journey|big picture)\b")
-HEADING = re.compile(r"\\(?:part|chapter|section|subsection)\*?\{([^}]*)\}|^#{1,6}[ \t]+(.+)$", re.M)
+HEADING = re.compile(r"\\(?:part|chapter|section|subsection|subsubsection)\*?\{([^}]*)\}|^#{1,6}[ \t]+(.+)$"
+                     r"|\\begin\{(?:theorem|lemma|corollary|proposition|definition)\}\[([^\]]*)\]"
+                     r"|\\begin\{\w*box\}\{([^}]*)\}", re.M)
 
 def strip_line(ln, tex):
     if tex:
@@ -84,44 +92,18 @@ def strip_line(ln, tex):
         ln = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", ln)
     return re.sub(r"\$[^$]*\$", " M ", ln)
 
-def strip_markup(t, tex):
-    t = re.sub(r"(?ms)^```.*?^```", " ", t)
-    if not tex:
-        t = re.sub(r"`[^`\n]*`", " C ", t)
-    t = re.sub(r"(?m)^\|.*$", " ", t)
-    t = re.sub(r"(?s)\\begin\{(equation|align|eqnarray|gather|multline)\*?\}.*?\\end\{\1\*?\}", " EQN ", t)
-    t = re.sub(r"\$\$.*?\$\$", " EQN ", t, flags=re.S)
-    t = re.sub(r"\$[^$]*\$", " M ", t)
-    if tex:
-        t = re.sub(r"(?<!\\)%.*", "", t)
-        t = re.sub(r"(?s)\\begin\{(tabular|longtable|tikzpicture|verbatim|lstlisting|minted)\*?\}.*?\\end\{\1\*?\}", " ", t)
-        t = re.sub(r"\\includegraphics(?:\[[^\]]*\])?\{[^}]*\}", " ", t)
-        t = re.sub(r"\\captionof\{[^}]*\}", " ", t)
-        t = re.sub(r"\\(?:begin|end)\{[^}]*\}(?:\[[^\]]*\])*", " ", t)
-        t = re.sub(r"\\(?:caption|emph|textit|textbf|mathrm|text|keyterm|term|enquote)\*?(?:\[[^\]]*\])?\{", " ", t)
-        t = re.sub(r"\\(?:centering|toprule|midrule|bottomrule|hline|par|smallskip|medskip|bigskip|noindent|small|footnotesize|scriptsize)\b", " ", t)
-    t = re.sub(r"\\(?:[cC]?ref(?:range)?|eqref|cite|cites|label|index)\*?(?:\[[^\]]*\])*\{[^}]*\}", " ", t)
-    return t
 
 def lineno(raw, pos):
     return raw.count("\n", 0, pos) + 1
 
-def lint(path, banned, maxdash):
-    raw = open(path, encoding="utf-8").read()
-    tex = path.endswith(".tex")
+
+def line_hits(lines, tex, banned):
+    """Per-line pattern checks on masked lines (same numbering as the source). Returns (line, kind, rule, text, blocking)."""
     hits = []
-    def add(kind, what, line, txt, blocking=False):
-        hits.append({"file": path, "line": line, "kind": kind, "pattern": what, "text": txt.strip()[:120], "blocking": blocking})
-    fenced = False
-    for i, ln in enumerate(raw.splitlines(), 1):
-        if ln.startswith("```"):
-            fenced = not fenced
-            continue
+    for i, ln in lines:
         for p in banned:
             if re.search(p, ln):
-                add("BANNED", p, i, ln, True)
-        if fenced:
-            continue
+                hits.append((i, "BANNED", p, ln.strip(), True))
         p = strip_line(ln, tex)
         for kind, num, blk, rxs in COMPILED:
             seen = set()
@@ -129,64 +111,39 @@ def lint(path, banned, maxdash):
                 if any(a <= m.start() < b for a, b in seen):
                     continue
                 seen.add(m.span())
-                ctx = p[max(0, m.start() - 50):m.end() + 50]
-                add(kind, f"p{num}: {m.group(0).strip()}" if num else m.group(0).strip(), i, ctx, blk)
-    body = re.sub(r"(?ms)^```.*?^```", lambda m: "\n" * m.group(0).count("\n"), raw)
-    for m in HEADING.finditer(body):
-        t = (m.group(1) if m.group(1) is not None else m.group(2)).strip()
-        ln = lineno(body, m.start())
+                hits.append((i, kind, f"p{num}: {m.group(0).strip()}" if num else m.group(0).strip(),
+                             p[max(0, m.start() - 50):m.end() + 50].strip(), blk))
+    return hits
+
+
+def heading_hits(masked):
+    hits, titles = [], []
+    for m in HEADING.finditer(masked):
+        t = next(g for g in m.groups() if g is not None).strip()
+        ln = lineno(masked, m.start())
+        titles.append((ln, t, m.group(0).startswith("\\section") or m.group(0).startswith("\\sub") or m.group(0).startswith("#")))
         if ":" in t or "?" in t or len(t.split()) > 6:
-            add("TITLE", "p13: not a short noun phrase", ln, t)
+            hits.append((ln, "TITLE", "p13: not a short noun phrase", t, False))
         if re.search(GESTURE, t):
-            add("TITLE-GESTURE", "p13: gestures instead of naming content", ln, t)
-    for m in re.finditer(r"\\epigraph|(?:\\(?:part|chapter|section)\*?\{[^}]*\}|^#{1,6} .*)\s*\n\s*(?:\\begin\{quot|>)", body, re.M):
-        add("EPIGRAPH", "p13: epigraph or opening quotation", lineno(body, m.start()), m.group(0))
+            hits.append((ln, "TITLE-GESTURE", "p13: gestures instead of naming content", t, False))
+    for m in re.finditer(r"\\epigraph|(?:\\(?:part|chapter|section)\*?\{[^}]*\}|^#{1,6} .*)\s*\n\s*(?:\\begin\{quot|>)", masked, re.M):
+        hits.append((lineno(masked, m.start()), "EPIGRAPH", "p13: epigraph or opening quotation", m.group(0), False))
+    return hits, titles
+
+
+def eq_punct_hits(raw):
+    hits = []
     for m in re.finditer(r"(?s)\\begin\{(equation|align|gather|multline)\*?\}(.*?)\\end\{\1\*?\}", raw):
-        eq = re.sub(r"\\label\{[^}]*\}|\\nonumber|\\notag", "", m.group(2)).rstrip()
+        eq = re.sub(r"\\label\{[^}]*\}|\\nonumber|\\notag|(?<!\\)%.*", "", m.group(2)).rstrip()
         if eq and eq[-1] not in ",.;:":
-            add("EQ-PUNCT", "display equation not punctuated", lineno(raw, m.start()), eq[-60:])
-    text = strip_markup(raw, tex)
-    for p in re.split(r"\n\s*\n", text):
+            hits.append((lineno(raw, m.start()), "EQ-PUNCT", "style: display equation not punctuated", eq[-60:], False))
+    return hits
+
+
+def dash_hits(paras, tex, maxdash=1.0):
+    hits = []
+    for line, p in paras:
         dashes = p.count("—") + (p.count("---") if tex else 0)
         if len(p.split()) > 20 and dashes > maxdash:
-            pos = raw.find(p.strip()[:30])
-            add("DASH", f"p19: >{maxdash} em dashes in paragraph", lineno(raw, pos) if pos >= 0 else 0, p.strip()[:80])
-    sents = [s for s in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", text)) if len(s.split()) > 2]
-    lens = [len(s.split()) for s in sents]
-    for s, n in zip(sents, lens):
-        if n > 45:
-            add("LONG-SENT", ">45 words", 0, s[:100])
-    if len(lens) > 20:
-        for k in range(len(lens) - 8):
-            if statistics.pstdev(lens[k:k + 8]) < 2.5:
-                add("MONOTONY", "p20: 8 sentences of near-equal length", 0, sents[k][:80])
-                break
-    return hits, len(text.split())
-
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("files", nargs="+")
-    ap.add_argument("--banned")
-    ap.add_argument("--max-dash", type=float, default=1.0)
-    ap.add_argument("--json", action="store_true")
-    a = ap.parse_args()
-    banned = []
-    if a.banned:
-        banned = [l.strip() for l in open(a.banned, encoding="utf-8") if l.strip() and not l.startswith("#")]
-    allh, words = [], 0
-    for f in a.files:
-        h, w = lint(f, banned, a.max_dash)
-        allh += h
-        words += w
-    if a.json:
-        print(json.dumps(allh, indent=1, ensure_ascii=False))
-    else:
-        for h in allh:
-            print(f"{h['file']}:{h['line']}: [{h['kind']}{'!' if h['blocking'] else ''}] {h['pattern']} :: {h['text']}")
-        kinds = Counter(h["kind"] for h in allh)
-        print(f"-- {len(allh)} hits in {words} words ({1000 * len(allh) / max(words, 1):.1f} per 1000), "
-              f"{sum(h['blocking'] for h in allh)} blocking; " + ", ".join(f"{k} {n}" for k, n in kinds.most_common()))
-    return 1 if any(h["blocking"] for h in allh) else 0
-
-if __name__ == "__main__":
-    sys.exit(main())
+            hits.append((line, "DASH", f"p19: >{maxdash:g} em dashes in paragraph", p[:80], False))
+    return hits
